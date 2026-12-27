@@ -30,4 +30,14 @@ npm run build    # production build in dist/
 
 Without `.env.local` there is no sign-in. Data still stays in the browser.
 
+## Put it online (Vercel)
+
+1. At vercel.com, sign in with GitHub and choose Add New → Project → `tracker-app`.
+2. Before deploying, add two Environment Variables with the values from `.env.local`:
+   `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Never add the secret key.
+3. Deploy. Open the link on each phone, sign in, and choose Add to Home Screen.
+
+Without those two variables the online copy has no sign-in and saves nothing online.
+Pushing to `main` deploys again by itself.
+
 Colours, fonts and spacing from the design are in `src/index.css`.
