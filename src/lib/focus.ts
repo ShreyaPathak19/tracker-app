@@ -3,7 +3,7 @@
  * With an online account the database is in charge (supabase/focus.sql) and this copy follows it.
  */
 import { useEffect, useSyncExternalStore } from 'react';
-import { cameBack, type AwayFields } from './focusAway';
+import { cameBack, carryOn, msLeft, type AwayFields } from './focusAway';
 import { supabase } from './supabase';
 
 export interface Focus extends AwayFields {
@@ -85,20 +85,26 @@ async function call(name: string, args?: Record<string, unknown>) {
 function seen() {
   if (!current || current.pausedLeft || role === 'partner' || document.hidden) return;
   const next = cameBack(current, Date.now());
+  if (next.held) {
+    if (!current.held) set(next);
+    return;
+  }
   if (next.endsAt !== current.endsAt) return set(next);
   // Only the last-seen time moved: save it without redrawing.
   current.seenAt = next.seenAt;
+  delete current.leftAt;
   write(KEY, JSON.stringify(current));
 }
 
 /** Tells the database the app is on screen, and how long it was away. */
 async function report() {
-  if (!current || current.pausedLeft || role === 'partner') return;
-  if (current.endsAt <= Date.now() && !current.unsentTimes) return;
+  // Held: stay quiet, so the database keeps the clock standing too.
+  if (!current || current.pausedLeft || current.held || role === 'partner') return;
+  if (current.endsAt <= Date.now() && !current.unsentMs) return;
   const ms = Math.round(current.unsentMs ?? 0);
   const times = current.unsentTimes ?? 0;
   await call('focus_seen', { away_ms: ms, times });
-  if (current && times) set({ ...current, unsentMs: (current.unsentMs ?? 0) - ms, unsentTimes: (current.unsentTimes ?? 0) - times });
+  if (current && (times || ms)) set({ ...current, unsentMs: (current.unsentMs ?? 0) - ms, unsentTimes: (current.unsentTimes ?? 0) - times });
 }
 
 async function refresh() {
@@ -113,12 +119,14 @@ async function refresh() {
   const endsAt = Date.now() + row.ms_left;
   const pausedLeft = row.paused ? row.ms_left : undefined;
   const away = role === 'partner' && !!row.away;
+  // Waiting for Resume: this phone knows where the clock stands. A stop from Your Space still applies.
+  if (current?.held && current.id === row.started_at && !row.paused) return;
   // The same timer with only network jitter: leave it alone.
   if (current?.id === row.started_at && current.pausedLeft === pausedLeft && !!current.away === away && (row.paused || Math.abs(current.endsAt - endsAt) < 2000)) return;
   if (row.paused) leaveFullscreen();
   // What this phone has counted stays with the same timer (a new one has no id until now).
   const same = current && (current.id === row.started_at || (!current.id && current.label === row.label)) ? current : null;
-  set({ label: row.label, minutes: row.minutes, id: row.started_at, endsAt, pausedLeft, away, seenAt: Date.now(), left: same?.left, unsentMs: same?.unsentMs, unsentTimes: same?.unsentTimes });
+  set({ label: row.label, minutes: row.minutes, id: row.started_at, endsAt, pausedLeft, away, seenAt: Date.now(), leftAt: same?.leftAt, left: same?.left, unsentMs: same?.unsentMs, unsentTimes: same?.unsentTimes });
 }
 
 /** Keeps this phone in step with the database while someone is signed in. */
@@ -177,7 +185,7 @@ if (typeof document !== 'undefined') {
     if (!document.hidden) return seen();
     // Leaving: note the exact moment.
     if (current && !current.pausedLeft && role !== 'partner') {
-      current.seenAt = Date.now();
+      current.leftAt ??= Date.now();
       write(KEY, JSON.stringify(current));
     }
   });
@@ -205,9 +213,9 @@ export async function endFocus() {
 }
 
 export async function pauseFocus() {
-  if (!current || current.pausedLeft || current.endsAt <= Date.now()) return;
+  if (!current || current.pausedLeft || msLeft(current, Date.now()) <= 0) return;
   if (supabase) await call('stop_focus');
-  set({ ...current, pausedLeft: current.endsAt - Date.now() });
+  set({ ...current, pausedLeft: msLeft(current, Date.now()), held: undefined, leftAt: undefined });
   leaveFullscreen();
 }
 
@@ -217,6 +225,13 @@ export async function resumeFocus() {
   if (supabase) await call('resume_focus');
   const { pausedLeft, ...rest } = current;
   set({ ...rest, endsAt: Date.now() + pausedLeft, seenAt: Date.now() });
+}
+
+/** Back after leaving the app: start the clock again. */
+export function carryOnFocus() {
+  if (!current?.held) return;
+  enterFullscreen();
+  set(carryOn(current, Date.now()));
 }
 
 /** Development only: unlocks this phone and ignores that timer. The database still has it. */

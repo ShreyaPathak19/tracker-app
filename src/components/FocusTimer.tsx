@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { clockLeft, endFocus, pauseFocus, resumeFocus, startFocus, testUnlock, useFocus, useRole, useSpaceHidden, type Focus } from '../lib/focus';
+import { carryOnFocus, clockLeft, endFocus, pauseFocus, resumeFocus, startFocus, testUnlock, useFocus, useRole, useSpaceHidden, type Focus } from '../lib/focus';
+import { msLeft } from '../lib/focusAway';
 import { supabase } from '../lib/supabase';
 import { PARTNER, USER } from '../store/config';
 import { useAppState } from '../store/store';
@@ -73,7 +74,7 @@ export function FocusLock({ focus, hidden }: { focus: Focus; hidden: boolean }) 
   const [now, setNow] = useState(Date.now);
   const left = focus.left ?? 0;
   const [triedBack, setTriedBack] = useState(false);
-  const seconds = Math.max(0, Math.ceil((focus.endsAt - now) / 1000));
+  const seconds = Math.max(0, Math.ceil(msLeft(focus, now) / 1000));
   const finished = seconds === 0;
 
   useEffect(() => {
@@ -116,11 +117,11 @@ export function FocusLock({ focus, hidden }: { focus: Focus; hidden: boolean }) 
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Focus timer" hidden={hidden} className="[&[hidden]]:hidden fixed inset-0 z-50 overflow-y-auto bg-surface flex flex-col items-center justify-center gap-gutter-lg px-page text-center">
-      <span className="font-mono text-tag uppercase text-primary">{finished ? 'Time is up' : 'Focus mode'}</span>
+      <span className="font-mono text-tag uppercase text-primary">{finished ? 'Time is up' : focus.held ? 'Timer on hold' : 'Focus mode'}</span>
       <h1 className="font-display text-headline break-words max-w-full">{focus.label}</h1>
       <span role="timer" className="font-mono text-7xl tabular-nums">{clockLeft(seconds * 1000)}</span>
       <p className="text-body text-on-surface-variant">
-        {finished ? `Nice work. ${focus.minutes} minutes done.` : 'Stay here until the timer ends. It waits while you are away.'}
+        {finished ? `Nice work. ${focus.minutes} minutes done.` : focus.held ? 'Tap Resume to carry on.' : 'Stay here until the timer ends. It waits while you are away.'}
       </p>
       {!finished && (triedBack || left > 0) && (
         <p role="alert" lang="hi-Latn" className="w-full max-w-[280px] rounded-lg border border-love p-gutter-md text-body text-love">
@@ -128,9 +129,15 @@ export function FocusLock({ focus, hidden }: { focus: Focus; hidden: boolean }) 
         </p>
       )}
       {left > 0 && <p className="text-small text-on-surface-variant">You left the app {left === 1 ? 'once' : `${left} times`}.</p>}
-      <button type="button" disabled={!finished} onClick={endFocus} className={`${primaryButton} w-full max-w-[280px] py-gutter-md disabled:opacity-40`}>
-        Exit
-      </button>
+      {focus.held ? (
+        <button type="button" onClick={carryOnFocus} className={`${primaryButton} w-full max-w-[280px] py-gutter-md`}>
+          Resume
+        </button>
+      ) : (
+        <button type="button" disabled={!finished} onClick={endFocus} className={`${primaryButton} w-full max-w-[280px] py-gutter-md disabled:opacity-40`}>
+          Exit
+        </button>
+      )}
       {/* Only with a PIN already chosen, so nobody can make one up here to get in. */}
       {!finished && spacePin && !spaceHidden && (
         <Link to="/space" className={`${quietButton} w-full max-w-[280px] py-gutter-sm`}>
@@ -159,13 +166,13 @@ export function StopFocusCard() {
     const timer = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(timer);
   }, []);
-  if (!focus || (!focus.pausedLeft && focus.endsAt <= now)) return null;
+  if (!focus || (!focus.pausedLeft && msLeft(focus, now) <= 0)) return null;
 
   return (
     <section aria-label="Focus timer" className={`${card} p-gutter-lg flex flex-col gap-gutter-sm`}>
       <Tag className="text-love">{focus.pausedLeft ? 'Timer stopped' : focus.away ? `${USER.first} has left the app` : `${USER.first} is focusing`}</Tag>
       <p className="text-title break-words">{focus.label}</p>
-      <span className="font-mono text-reading">{clockLeft(focus.pausedLeft ?? focus.endsAt - now)} left</span>
+      <span className="font-mono text-reading">{clockLeft(focus.pausedLeft ?? msLeft(focus, now))} left</span>
       {focus.pausedLeft ? (
         <p className="text-small text-on-surface-variant">{USER.first} can resume it from the Home screen.</p>
       ) : canStop ? (
