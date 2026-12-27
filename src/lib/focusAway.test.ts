@@ -11,6 +11,10 @@ describe('leaving the app during a focus timer', () => {
     expect(msLeft(back, 900_000)).toBe(500_000);
   });
 
+  it('stands still from the moment of leaving', () => {
+    expect(msLeft({ ...timer, leftAt: 100_000 }, 900_000)).toBe(500_000);
+  });
+
   it('runs again from the same place after Resume, however late', () => {
     const resumed = carryOn(cameBack(timer, 160_000), 200_000);
     expect(resumed.held).toBeUndefined();

@@ -17,8 +17,8 @@ export interface AwayFields {
   unsentTimes?: number;
 }
 
-/** Milliseconds still to go. */
-export const msLeft = (focus: AwayFields, now: number) => focus.endsAt - (focus.held ? (focus.leftAt ?? now) : now);
+/** Milliseconds still to go. From the moment the app is left, the clock stands still. */
+export const msLeft = (focus: AwayFields, now: number) => focus.endsAt - (focus.leftAt ?? now);
 
 /** Adds the time since `from` back on, so it doesn't count. */
 function giveBack<T extends AwayFields>(focus: T, from: number, now: number): T {

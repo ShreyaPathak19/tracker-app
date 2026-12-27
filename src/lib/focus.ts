@@ -81,9 +81,12 @@ async function call(name: string, args?: Record<string, unknown>) {
   return data;
 }
 
+/** Another window or app has the keyboard. A tab can stay "visible" while that is so, mostly on a computer. */
+let blurred = false;
+
 /** On the phone being locked: notes that the app is on screen, adding back any time it wasn't. */
 function seen() {
-  if (!current || current.pausedLeft || role === 'partner' || document.hidden) return;
+  if (!current || current.pausedLeft || role === 'partner' || document.hidden || blurred) return;
   const next = cameBack(current, Date.now());
   if (next.held) {
     if (!current.held) set(next);
@@ -138,6 +141,8 @@ export function useFocusSync() {
 
     const sync = async () => {
       if (stopped || !userId || document.hidden) return;
+      // While he is elsewhere his app stays quiet, so the database keeps the clock standing.
+      if (blurred && role !== 'partner') return;
       seen();
       try {
         // Time away goes first, so the answer below already allows for it.
@@ -181,14 +186,25 @@ export function useFocusSync() {
 seen();
 if (typeof document !== 'undefined') {
   setInterval(seen, 1000);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return seen();
-    // Leaving: note the exact moment.
+  // Leaving: note the exact moment.
+  const leave = () => {
     if (current && !current.pausedLeft && role !== 'partner') {
       current.leftAt ??= Date.now();
       write(KEY, JSON.stringify(current));
     }
+  };
+  const back = () => {
+    blurred = false;
+    seen();
+  };
+  document.addEventListener('visibilitychange', () => (document.hidden ? leave() : back()));
+  window.addEventListener('blur', () => {
+    blurred = true;
+    leave();
   });
+  window.addEventListener('focus', back);
+  // In case a phone gives the app back without saying so.
+  document.addEventListener('pointerdown', back);
 }
 
 export async function startFocus(label: string, minutes: number) {
