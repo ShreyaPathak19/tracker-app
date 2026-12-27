@@ -1,0 +1,193 @@
+/*
+ * The focus timer. A copy is saved on the phone, so a reload or lost signal does not end it.
+ * With an online account the database is in charge (supabase/focus.sql) and this copy follows it.
+ */
+import { useEffect, useSyncExternalStore } from 'react';
+import { supabase } from './supabase';
+
+export interface Focus {
+  label: string;
+  minutes: number;
+  endsAt: number;
+  /** Set while stopped from Your Space: the milliseconds still to go. */
+  pausedLeft?: number;
+  /** When the database says it started; unset without an online account. */
+  id?: string;
+}
+
+/** 'partner' is Shreya's account: it can stop a timer and is never locked by one. */
+export type Role = 'owner' | 'partner';
+
+const KEY = 'after-hours-focus';
+const ROLE_KEY = 'after-hours-role';
+const IGNORE_KEY = 'after-hours-focus-ignore';
+const listeners = new Set<() => void>();
+
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const write = (key: string, value: string | null) => {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Storage is full or blocked: the timer still runs until the page is closed.
+  }
+};
+
+function load(): Focus | null {
+  try {
+    const saved = JSON.parse(read(KEY) ?? 'null');
+    return typeof saved?.endsAt === 'number' ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+let current = load();
+let role: Role = read(ROLE_KEY) === 'partner' ? 'partner' : 'owner';
+/** Goes up on every change made here, so an older answer from the server is not applied over it. */
+let version = 0;
+
+const emit = () => listeners.forEach((listener) => listener());
+
+function set(next: Focus | null) {
+  current = next;
+  version++;
+  write(KEY, next && JSON.stringify(next));
+  emit();
+}
+
+const leaveFullscreen = () => {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+};
+
+// Not offered on every phone (iPhone Safari), so failing is fine.
+const enterFullscreen = () => {
+  document.documentElement.requestFullscreen?.().catch(() => {});
+};
+
+async function call(name: string, args?: Record<string, unknown>) {
+  const { data, error } = await supabase!.rpc(name, args);
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+async function refresh() {
+  const asked = version;
+  const rows = (await call('get_focus')) as { label: string; minutes: number; started_at: string; ms_left: number; paused: boolean }[];
+  if (asked !== version) return;
+  const row = rows[0];
+  if (!row || row.started_at === read(IGNORE_KEY)) {
+    if (current) set(null);
+    return;
+  }
+  const endsAt = Date.now() + row.ms_left;
+  const pausedLeft = row.paused ? row.ms_left : undefined;
+  // The same timer with only network jitter: leave it alone.
+  if (current?.id === row.started_at && current.pausedLeft === pausedLeft && (row.paused || Math.abs(current.endsAt - endsAt) < 2000)) return;
+  if (row.paused) leaveFullscreen();
+  set({ label: row.label, minutes: row.minutes, id: row.started_at, endsAt, pausedLeft });
+}
+
+/** Keeps this phone in step with the database while someone is signed in. */
+export function useFocusSync() {
+  useEffect(() => {
+    if (!supabase) return;
+    let userId = '';
+    let stopped = false;
+
+    const sync = async () => {
+      if (stopped || !userId || document.hidden) return;
+      // No signal: keep what is saved and try again next time.
+      await refresh().catch(() => {});
+    };
+
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      userId = session?.user.id ?? '';
+      if (!userId) return;
+      // Supabase calls must not run inside this callback.
+      setTimeout(async () => {
+        const { data: profile } = await supabase!.from('profiles').select('role').eq('id', userId).maybeSingle();
+        if (profile) {
+          role = profile.role as Role;
+          write(ROLE_KEY, role);
+          emit();
+        }
+        sync();
+      });
+    });
+
+    const timer = setInterval(sync, 4000);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+      data.subscription.unsubscribe();
+    };
+  }, []);
+}
+
+export async function startFocus(label: string, minutes: number) {
+  enterFullscreen();
+  if (supabase) {
+    try {
+      await call('start_focus', { label: label.slice(0, 200), minutes });
+    } catch (error) {
+      leaveFullscreen();
+      throw error;
+    }
+  }
+  set({ label, minutes, endsAt: Date.now() + minutes * 60_000 });
+}
+
+/** Dismisses a finished or stopped timer. */
+export async function endFocus() {
+  set(null);
+  leaveFullscreen();
+  // If this fails, the timer comes back with the next sync.
+  if (supabase) await call('end_focus').catch(() => {});
+}
+
+export async function pauseFocus() {
+  if (!current || current.pausedLeft || current.endsAt <= Date.now()) return;
+  if (supabase) await call('stop_focus');
+  set({ ...current, pausedLeft: current.endsAt - Date.now() });
+  leaveFullscreen();
+}
+
+export async function resumeFocus() {
+  if (!current?.pausedLeft) return;
+  enterFullscreen();
+  if (supabase) await call('resume_focus');
+  const { pausedLeft, ...rest } = current;
+  set({ ...rest, endsAt: Date.now() + pausedLeft });
+}
+
+/** Development only: unlocks this phone and ignores that timer. The database still has it. */
+export function testUnlock() {
+  if (current?.id) write(IGNORE_KEY, current.id);
+  set(null);
+  leaveFullscreen();
+}
+
+export function clockLeft(ms: number) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+export const useFocus = () => useSyncExternalStore(subscribe, () => current);
+export const useRole = () => useSyncExternalStore(subscribe, () => role);
+/** Signed in as the owner, Your Space isn't offered or opened. Without an online account the PIN guards it instead. */
+export const useSpaceHidden = () => useRole() === 'owner' && !!supabase;

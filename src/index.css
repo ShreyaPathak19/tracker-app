@@ -1,0 +1,199 @@
+@import 'tailwindcss';
+
+/* `dark:` follows the app's own theme switch, not the phone's setting. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Colours from the design file. Dark is the default; light swaps the same names. */
+:root {
+  color-scheme: dark;
+  /* GitHub dark (current Primer) with its purple ("done") as the accent. */
+  --primary: #ab7df8;
+  --primary-strong: #8957e5;
+  --on-primary: #ffffff;
+  --primary-container: #25213a;
+  --on-primary-container: #d2a8ff;
+  --secondary: #7d4fd6;
+  --surface: #0d1117;
+  --surface-container-lowest: #010409;
+  --surface-container-low: #151b23;
+  --surface-container: #1b222b;
+  --surface-container-high: #212830;
+  --surface-container-highest: #2a313c;
+  --on-surface: #f0f6fc;
+  --on-surface-variant: #9198a1;
+  --outline: #656c76;
+  --outline-variant: #3d444d;
+  --success: #3fb950;
+  --on-success: #0d1117;
+  --love: #db61a2;
+  --on-love: #0d1117;
+  --love-container: #2b1a26;
+  --on-love-container: #f5c2dd;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --primary: #8250df;
+  --primary-strong: #8250df;
+  --on-primary: #ffffff;
+  --primary-container: #f3ebff;
+  --on-primary-container: #3e1f79;
+  --secondary: #6639ba;
+  --surface: #f7f6f3;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #efece6;
+  --surface-container: #e6e2da;
+  --surface-container-high: #ddd8ce;
+  --surface-container-highest: #d1ccc0;
+  --on-surface: #141518;
+  --on-surface-variant: #494d55;
+  --outline: #72767f;
+  --outline-variant: #dcd7cd;
+  --success: #15803d;
+  --on-success: #ffffff;
+  --love: #be185d;
+  --on-love: #ffffff;
+  --love-container: #fce7f3;
+  --on-love-container: #831843;
+}
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
+  --color-on-primary: var(--on-primary);
+  --color-primary-container: var(--primary-container);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-secondary: var(--secondary);
+  --color-surface: var(--surface);
+  --color-surface-container-lowest: var(--surface-container-lowest);
+  --color-surface-container-low: var(--surface-container-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-container-high: var(--surface-container-high);
+  --color-surface-container-highest: var(--surface-container-highest);
+  --color-on-surface: var(--on-surface);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-success: var(--success);
+  --color-on-success: var(--on-success);
+  --color-love: var(--love);
+  --color-on-love: var(--on-love);
+  --color-love-container: var(--love-container);
+  --color-on-love-container: var(--on-love-container);
+}
+
+@theme {
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+  --spacing-page: 20px;
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  --font-display: 'Barlow Condensed', sans-serif;
+  --font-body: 'Commissioner', sans-serif;
+  --font-mono: 'Fragment Mono', monospace;
+
+  --text-display: 36px;
+  --text-display--line-height: 40px;
+  --text-display--font-weight: 700;
+  --text-hero: 30px;
+  --text-hero--line-height: 34px;
+  --text-hero--font-weight: 700;
+  --text-headline: 24px;
+  --text-headline--line-height: 28px;
+  --text-headline--font-weight: 700;
+  --text-heading: 20px;
+  --text-heading--line-height: 24px;
+  --text-heading--font-weight: 600;
+  --text-title: 16px;
+  --text-title--line-height: 22px;
+  --text-title--font-weight: 600;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-small: 12px;
+  --text-small--line-height: 18px;
+  --text-label: 14px;
+  --text-label--line-height: 18px;
+  --text-label--font-weight: 600;
+  --text-tag: 12px;
+  --text-tag--line-height: 16px;
+  --text-tag--letter-spacing: 0.6px;
+  --text-readout: 28px;
+  --text-readout--line-height: 32px;
+  --text-reading: 16px;
+  --text-reading--line-height: 20px;
+}
+
+@layer base {
+  body {
+    background: var(--surface);
+    color: var(--on-surface);
+    font-family: var(--font-body);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  select,
+  label[for],
+  [type='checkbox'],
+  [type='file'] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  select {
+    appearance: none;
+    padding-right: 40px !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%239c9fa6' stroke-width='1.8'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+  }
+
+  input,
+  textarea,
+  select {
+    /* iOS zooms the page when a focused field is under 16px. */
+    font-size: 16px;
+  }
+}
+
+/* A done day on the Gym week pops in once. */
+@keyframes pop {
+  0% { transform: scale(0.5); }
+  60% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+/* The streak flame on Home flickers gently. */
+@keyframes flicker {
+  0%, 100% { transform: scale(1) rotate(-2deg); }
+  50% { transform: scale(1.08) rotate(2deg); }
+}
+
+/* Bottom drawers slide up from below. */
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+/* Centred modals fade and grow in. */
+@keyframes modal-in {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: scale(1); }
+}
