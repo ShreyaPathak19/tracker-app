@@ -27,6 +27,7 @@ npm run build    # production build in dist/
 6. Run `supabase/data.sql` too. It saves courses, subjects, tasks, study and gym days, weight and goals online.
 7. Run `supabase/notes.sql`. Notes written from Shreya's account then reach Pratik's phone when due.
 8. Run `supabase/history.sql`. It keeps a record of focus timers.
+9. Run `supabase/away.sql`. Time spent outside the app then doesn't count, and Shreya sees that he left.
 
 Without `.env.local` there is no sign-in. Data still stays in the browser.
 

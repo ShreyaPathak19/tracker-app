@@ -3,9 +3,10 @@
  * With an online account the database is in charge (supabase/focus.sql) and this copy follows it.
  */
 import { useEffect, useSyncExternalStore } from 'react';
+import { cameBack, type AwayFields } from './focusAway';
 import { supabase } from './supabase';
 
-export interface Focus {
+export interface Focus extends AwayFields {
   label: string;
   minutes: number;
   endsAt: number;
@@ -13,6 +14,8 @@ export interface Focus {
   pausedLeft?: number;
   /** When the database says it started; unset without an online account. */
   id?: string;
+  /** He has left the app, as seen from another phone. */
+  away?: boolean;
 }
 
 /** 'partner' is Shreya's account: it can stop a timer and is never locked by one. */
@@ -78,9 +81,29 @@ async function call(name: string, args?: Record<string, unknown>) {
   return data;
 }
 
+/** On the phone being locked: notes that the app is on screen, adding back any time it wasn't. */
+function seen() {
+  if (!current || current.pausedLeft || role === 'partner' || document.hidden) return;
+  const next = cameBack(current, Date.now());
+  if (next.endsAt !== current.endsAt) return set(next);
+  // Only the last-seen time moved: save it without redrawing.
+  current.seenAt = next.seenAt;
+  write(KEY, JSON.stringify(current));
+}
+
+/** Tells the database the app is on screen, and how long it was away. */
+async function report() {
+  if (!current || current.pausedLeft || role === 'partner') return;
+  if (current.endsAt <= Date.now() && !current.unsentTimes) return;
+  const ms = Math.round(current.unsentMs ?? 0);
+  const times = current.unsentTimes ?? 0;
+  await call('focus_seen', { away_ms: ms, times });
+  if (current && times) set({ ...current, unsentMs: (current.unsentMs ?? 0) - ms, unsentTimes: (current.unsentTimes ?? 0) - times });
+}
+
 async function refresh() {
   const asked = version;
-  const rows = (await call('get_focus')) as { label: string; minutes: number; started_at: string; ms_left: number; paused: boolean }[];
+  const rows = (await call('get_focus')) as { label: string; minutes: number; started_at: string; ms_left: number; paused: boolean; away?: boolean }[];
   if (asked !== version) return;
   const row = rows[0];
   if (!row || row.started_at === read(IGNORE_KEY)) {
@@ -89,10 +112,13 @@ async function refresh() {
   }
   const endsAt = Date.now() + row.ms_left;
   const pausedLeft = row.paused ? row.ms_left : undefined;
+  const away = role === 'partner' && !!row.away;
   // The same timer with only network jitter: leave it alone.
-  if (current?.id === row.started_at && current.pausedLeft === pausedLeft && (row.paused || Math.abs(current.endsAt - endsAt) < 2000)) return;
+  if (current?.id === row.started_at && current.pausedLeft === pausedLeft && !!current.away === away && (row.paused || Math.abs(current.endsAt - endsAt) < 2000)) return;
   if (row.paused) leaveFullscreen();
-  set({ label: row.label, minutes: row.minutes, id: row.started_at, endsAt, pausedLeft });
+  // What this phone has counted stays with the same timer (a new one has no id until now).
+  const same = current && (current.id === row.started_at || (!current.id && current.label === row.label)) ? current : null;
+  set({ label: row.label, minutes: row.minutes, id: row.started_at, endsAt, pausedLeft, away, seenAt: Date.now(), left: same?.left, unsentMs: same?.unsentMs, unsentTimes: same?.unsentTimes });
 }
 
 /** Keeps this phone in step with the database while someone is signed in. */
@@ -104,8 +130,17 @@ export function useFocusSync() {
 
     const sync = async () => {
       if (stopped || !userId || document.hidden) return;
-      // No signal: keep what is saved and try again next time.
-      await refresh().catch(() => {});
+      seen();
+      try {
+        // Time away goes first, so the answer below already allows for it.
+        await report().catch((error: Error) => {
+          // A database without away.sql still keeps the timer in step.
+          if (!error.message.includes('focus_seen')) throw error;
+        });
+        await refresh();
+      } catch {
+        // No signal: keep what is saved and try again next time.
+      }
     };
 
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -134,6 +169,20 @@ export function useFocusSync() {
   }, []);
 }
 
+// Runs with or without an account: catches a reload or a closed app at once, then keeps watch.
+seen();
+if (typeof document !== 'undefined') {
+  setInterval(seen, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return seen();
+    // Leaving: note the exact moment.
+    if (current && !current.pausedLeft && role !== 'partner') {
+      current.seenAt = Date.now();
+      write(KEY, JSON.stringify(current));
+    }
+  });
+}
+
 export async function startFocus(label: string, minutes: number) {
   enterFullscreen();
   if (supabase) {
@@ -144,7 +193,7 @@ export async function startFocus(label: string, minutes: number) {
       throw error;
     }
   }
-  set({ label, minutes, endsAt: Date.now() + minutes * 60_000 });
+  set({ label, minutes, endsAt: Date.now() + minutes * 60_000, seenAt: Date.now() });
 }
 
 /** Dismisses a finished or stopped timer. */
@@ -167,7 +216,7 @@ export async function resumeFocus() {
   enterFullscreen();
   if (supabase) await call('resume_focus');
   const { pausedLeft, ...rest } = current;
-  set({ ...rest, endsAt: Date.now() + pausedLeft });
+  set({ ...rest, endsAt: Date.now() + pausedLeft, seenAt: Date.now() });
 }
 
 /** Development only: unlocks this phone and ignores that timer. The database still has it. */

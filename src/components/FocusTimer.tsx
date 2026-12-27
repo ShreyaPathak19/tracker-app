@@ -48,7 +48,7 @@ export function FocusSheet({ label, onClose }: { label: string; onClose: () => v
       </div>
       <p className="text-small text-on-surface-variant">
         The app will be locked for {minutes} minutes and you can't exit until the time is up{stopper}. Calls still
-        ring. This can't lock the rest of your phone, so turn on Do Not Disturb to silence other apps.
+        ring. If you leave the app, the timer waits until you're back. This can't lock the rest of your phone, so turn on Do Not Disturb to silence other apps.
       </p>
       <button
         type="button"
@@ -71,7 +71,8 @@ export function FocusLock({ focus, hidden }: { focus: Focus; hidden: boolean }) 
   const spaceHidden = useSpaceHidden();
   const { spacePin } = useAppState();
   const [now, setNow] = useState(Date.now);
-  const [left, setLeft] = useState(0);
+  const left = focus.left ?? 0;
+  const [triedBack, setTriedBack] = useState(false);
   const seconds = Math.max(0, Math.ceil((focus.endsAt - now) / 1000));
   const finished = seconds === 0;
 
@@ -85,15 +86,8 @@ export function FocusLock({ focus, hidden }: { focus: Focus; hidden: boolean }) 
         (lock) => (stopped ? void lock.release() : void (awake = lock)),
         () => {},
       );
-    let away = false;
     const onVisibility = () => {
-      if (document.hidden) {
-        away = true;
-        return setLeft((n) => n + 1);
-      }
-      // Reported on the way back, when the request is sure to get through.
-      if (away) supabase?.rpc('note_focus_left').then(() => {});
-      away = false;
+      if (document.hidden) return;
       setNow(Date.now());
       keepAwake();
     };
@@ -107,14 +101,32 @@ export function FocusLock({ focus, hidden }: { focus: Focus; hidden: boolean }) 
     };
   }, [finished]);
 
+  // Back stays on the timer and says why. Switching apps or pressing Home can't be caught.
+  useEffect(() => {
+    if (finished || hidden) return;
+    const stay = () => window.history.pushState(window.history.state, '');
+    const onBack = () => {
+      stay();
+      setTriedBack(true);
+    };
+    stay();
+    window.addEventListener('popstate', onBack);
+    return () => window.removeEventListener('popstate', onBack);
+  }, [finished, hidden]);
+
   return (
     <div role="dialog" aria-modal="true" aria-label="Focus timer" hidden={hidden} className="[&[hidden]]:hidden fixed inset-0 z-50 overflow-y-auto bg-surface flex flex-col items-center justify-center gap-gutter-lg px-page text-center">
       <span className="font-mono text-tag uppercase text-primary">{finished ? 'Time is up' : 'Focus mode'}</span>
       <h1 className="font-display text-headline break-words max-w-full">{focus.label}</h1>
       <span role="timer" className="font-mono text-7xl tabular-nums">{clockLeft(seconds * 1000)}</span>
       <p className="text-body text-on-surface-variant">
-        {finished ? `Nice work. ${focus.minutes} minutes done.` : 'Stay here until the timer ends.'}
+        {finished ? `Nice work. ${focus.minutes} minutes done.` : 'Stay here until the timer ends. It waits while you are away.'}
       </p>
+      {!finished && (triedBack || left > 0) && (
+        <p role="alert" lang="hi-Latn" className="w-full max-w-[280px] rounded-lg border border-love p-gutter-md text-body text-love">
+          {left > 0 ? `Tum timer chhod ke gaye the. ${PARTNER} ko dikhega.` : `Timer chhod ke gaye toh ${PARTNER} ko dikhega.`}
+        </p>
+      )}
       {left > 0 && <p className="text-small text-on-surface-variant">You left the app {left === 1 ? 'once' : `${left} times`}.</p>}
       <button type="button" disabled={!finished} onClick={endFocus} className={`${primaryButton} w-full max-w-[280px] py-gutter-md disabled:opacity-40`}>
         Exit
@@ -151,7 +163,7 @@ export function StopFocusCard() {
 
   return (
     <section aria-label="Focus timer" className={`${card} p-gutter-lg flex flex-col gap-gutter-sm`}>
-      <Tag className="text-love">{focus.pausedLeft ? 'Timer stopped' : `${USER.first} is focusing`}</Tag>
+      <Tag className="text-love">{focus.pausedLeft ? 'Timer stopped' : focus.away ? `${USER.first} has left the app` : `${USER.first} is focusing`}</Tag>
       <p className="text-title break-words">{focus.label}</p>
       <span className="font-mono text-reading">{clockLeft(focus.pausedLeft ?? focus.endsAt - now)} left</span>
       {focus.pausedLeft ? (
